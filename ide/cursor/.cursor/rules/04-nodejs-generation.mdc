@@ -1,0 +1,58 @@
+---
+description: NodeJS file generation standards — exact content for each generated file. Applied when editing service internals.
+globs: ["**/modules/**", "**/middleware/**", "**/utilities/**", "**/config/**"]
+alwaysApply: false
+---
+
+# codeninja — NodeJS File Generation Standards (v4.0)
+
+Read `.codeninja/tasks/generate-<name>.task.md` before generating each file.
+
+## Language Branch (FIRST step before generating ANY file)
+Read `context.services[name].language` (or `context.current_init.language`).
+- "javascript" → `.js` files, `require()`/`module.exports`
+- "typescript" → `.ts` files, `import`/`export`, typed parameters
+
+## utilities/hashing.js/ts
+- bcryptjs or argon2 — read `context.services[name].hashing_library`
+- Exports: `hashPassword(plain)` → `Promise<string>`, `verifyPassword(plain, hash)` → `Promise<boolean>`
+- NEVER imports from encryption.js; NEVER uses AES/KEY/IV
+
+## utilities/encryption.js/ts
+- AES-256-CBC transport encryption ONLY — never passwords
+- Exports: `encrypt(data)` → string, `decrypt(ciphertext)` → original value
+- Library: `crypto-js` (client_type=reactjs) or `cryptlib` (client_type=app)
+
+## config/database.js/ts (orm="none" only)
+- PostgreSQL: `pg.Pool` with env vars DB_HOST/PORT/NAME/USER/PASS
+- MySQL: `mysql2/promise` pool
+- MongoDB: `mongoose.connect()`
+
+## config/prisma.js/ts (orm="prisma" only)
+- Single `new PrismaClient()` instance exported as singleton
+- `log: ['query','error','warn']` in development only
+
+## middleware/headerValidator.js/ts
+- Exports: `extractLanguage`, `validateApiKey`, `validateAuthToken`, `decryptRequest`
+- Only file permitted to call localizify `t()` directly (along with response.js)
+- TypeScript: all middleware typed as `(req: Request, res: Response, next: NextFunction) => void`
+
+## utilities/response.js/ts
+- Exports: `sendResponse(req, res, code, messageKey, data)`
+- Checks `encrypted_transport` flag — encrypts payload if true
+- Only other file permitted to call localizify `t()` directly
+
+## modules/v1/<Module>/route.js/ts
+- Imports: Router, Validator, sendResponse, model functions
+- One route handler per endpoint — single try/catch wrapping model call
+- Route comment above each handler: `// POST /path — description`
+- TypeScript: `async (req: Request, res: Response) => {}`
+
+## modules/v1/<Module>/<module>_model.js/ts
+- Imports: db pool (orm=none) or prisma singleton (orm=prisma), hashing utilities
+- Returns exactly: `{ responsecode: 1|0|-1, responsemsg: 'key', responsedata: data }`
+- No `res.json()`, no Express imports
+
+## app.js/ts
+- Middleware chain: cors → helmet → express.json → express.urlencoded → /api/v1 router
+- TypeScript: `const app: Application = express()`

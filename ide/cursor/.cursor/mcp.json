@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "codeninja": {
+      "command": "node",
+      "args": [".codeninja/mcp-server.js"]
+    }
+  }
+}

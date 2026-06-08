@@ -1,0 +1,11 @@
+# Force LF line endings for all files — prevents Windows CRLF breaking shebang on Mac/Linux
+* text=auto eol=lf
+
+# JS files must always be LF — shebang line breaks with CRLF on Unix
+*.js text eol=lf
+
+# Markdown files — LF
+*.md text eol=lf
+
+# JSON files — LF
+*.json text eol=lf

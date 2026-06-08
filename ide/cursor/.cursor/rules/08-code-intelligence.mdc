@@ -1,0 +1,56 @@
+---
+description: Code intelligence commands — audit, debug, review, optimize checklists.
+alwaysApply: false
+---
+
+# codeninja — Code Intelligence Standards (v4.0)
+
+## /codeninja:audit Checklist
+
+### Security
+- [ ] API key validation on all routes?
+- [ ] Passwords HASHED using `utilities/hashing.js`? Never AES-encrypted?
+- [ ] No direct bcrypt/argon2 imports in route/model files?
+- [ ] Parameterized queries only — no string concatenation in SQL?
+- [ ] No hardcoded keys/passwords in source?
+- [ ] `.env` in `.gitignore`?
+- [ ] Middleware order: rateLimiter→extractLanguage→validateApiKey→[auth]→decryptRequest?
+
+### Architecture
+- [ ] 2-layer rule: no SQL in route.js, no res.json() in model files?
+- [ ] route_manager.js uses `file_insert_after` — never rewritten?
+- [ ] All routes in swagger_doc.json?
+- [ ] All routes in context.api_routes?
+
+### v4.0 Checks
+- [ ] If orm="prisma": no `new PrismaClient()` in model files?
+- [ ] If language="typescript": no `require()` in .ts files?
+
+## /codeninja:debug Trace Path
+1. extractLanguage (headerValidator) — language set?
+2. validateApiKey — api-key header matches .env?
+3. validateAuthToken (if protected) — token valid?
+4. rateLimiter — not throttled?
+5. validatorjs rules in route.js — all required fields present?
+6. Model function call — DB connection alive?
+7. DB query (SQL or Prisma) — column names match context.db.schema?
+8. sendResponse — encrypted_transport flag handled correctly?
+
+**Common causes:** 401=middleware order or key mismatch; 400=validation rules mismatch; 500=DB connection or column name wrong.
+
+## /codeninja:review Dimensions
+- Security: auth middleware present, parameterized queries, no hardcoded secrets
+- Architecture: 2-layer rule, route_manager registration, swagger coverage
+- Code quality: JSDoc on every function, no console.log, async try/catch
+- Database: column names match context, FK indexes present, LIMIT on list queries
+
+## /codeninja:optimize Patterns
+1. Missing index → `CREATE INDEX CONCURRENTLY`
+2. `SELECT *` → explicit column list
+3. N+1 → JOIN or IN clause
+4. `DATE(col)` in WHERE → range filter to preserve index
+5. `RANK()` with gaps → `DENSE_RANK()` for leaderboards
+6. No LIMIT on unbounded list queries
+7. Heavy middleware on lightweight routes
+8. Redis caching opportunities (repeated identical queries)
+9. `work_mem` session-level for sort-heavy queries

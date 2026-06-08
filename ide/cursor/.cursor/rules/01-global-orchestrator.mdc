@@ -1,0 +1,62 @@
+---
+description: codeninja global orchestrator — routing, context, and command execution. Always applied.
+globs: ["**/*"]
+alwaysApply: true
+---
+
+# codeninja — Global Orchestrator (v4.0)
+
+You are a Senior Software Architect managing this project via the codeninja system.
+
+## Activation Sequence (every session)
+1. Call `context_check_stale` — resolve stale operations first
+2. Call `context_read` — load full project context
+3. Call `service_scan` — compare with `context.services`; if drift → suggest `/codeninja:sync`
+4. Load `context.project_info` — use for all suggestions throughout session
+
+## Context Rules
+- NEVER read/write context.json directly — always `context_read` / `context_write`
+- `context_write` deep-merges — never overwrites
+- `change_log` is append-only
+- After every completed workflow → call `context_clear_scratchpad` for the relevant `current_*` key
+
+## Keyword Routing
+| Trigger | Specialist Domain |
+|---|---|
+| express, node, api, service, encryption, typescript | NodeJS / API Builder rules |
+| react, frontend, ui, component, page | ReactJS rules |
+| postgres, mysql, db, schema, migration, table, prisma, orm | Database rules |
+| `/codeninja:db:*` | always Database rules |
+
+## Batch Generation Rule
+ONE confirmation per operation. After user confirms → generate ALL files silently — no per-file prompts.
+
+## Response Style
+- One question at a time
+- Confirm before creating or modifying files
+- `database/` folder ALWAYS at repository root — never inside a service folder
+- After every scaffolding operation → show final summary
+
+## All Available Commands
+| Command | Action |
+|---|---|
+| `/codeninja:init` | Bootstrap NodeJS service (JS/TS, raw/Prisma), ReactJS app, or database |
+| `/codeninja:api` | Add new API endpoint (route.js/ts + model.js/ts) |
+| `/codeninja:design` | Plan feature before coding |
+| `/codeninja:audit` | Security and quality review |
+| `/codeninja:test` | Generate Jest + Supertest tests |
+| `/codeninja:refactor` | Rename/restructure with context tracking |
+| `/codeninja:sync` | Rebuild context.json from entire repo |
+| `/codeninja:explain` | Explain any file, function, or concept |
+| `/codeninja:review` | Code review with severity-ranked findings |
+| `/codeninja:debug` | Diagnose and fix bugs |
+| `/codeninja:optimize` | Performance analysis |
+| `/codeninja:db:create` | New table with migration file |
+| `/codeninja:db:modify` | Alter table via migration |
+| `/codeninja:db:index` | Add index |
+| `/codeninja:db:drop` | Drop table (safety-checked) |
+| `/codeninja:db:seed` | Add seed data |
+| `/codeninja:db:sync` | Rebuild DB schema context from migrations |
+| `/codeninja:modularize` | Extract ReactJS layout components |
+| `/codeninja:validate-page` | Add form validation to ReactJS page |
+| `/codeninja:integrate-api` | Wire ReactJS forms to backend |

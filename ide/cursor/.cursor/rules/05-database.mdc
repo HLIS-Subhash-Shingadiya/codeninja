@@ -1,0 +1,54 @@
+---
+description: Database standards — naming, SQL content order, index rules, Prisma conventions.
+globs: ["**/*.sql", "**/database/**", "**/prisma/**"]
+alwaysApply: false
+---
+
+# codeninja — Database Standards (v4.0)
+
+## Naming Quick Reference
+| Element | Rule | Example |
+|---|---|---|
+| Table | `tbl_` prefix, lowercase, plural | `tbl_users` |
+| Column | lowercase snake_case | `user_id`, `created_at` |
+| PK | `id`, bigint identity, first | always |
+| FK | `<ref_table_singular_no_tbl>_id` | `user_id` refs `tbl_users` |
+| Index (per-table) | `idx_<table_no_tbl>_<cols>` | `idx_users_email` |
+| Migration (create) | `<N>-setup-tbl-<name>.sql` | `3-setup-tbl-users.sql` |
+| Migration (alter) | `<N>-alter-tbl-<name>-<desc>.sql` | — |
+| Shared indexes | `111-setup-database-indexes.sql` | always last |
+
+## Column Types
+| Use | Type |
+|---|---|
+| Primary key | `bigint NOT NULL GENERATED ALWAYS AS IDENTITY (...)` |
+| Foreign key | `BIGINT NOT NULL DEFAULT 0` |
+| Email | `VARCHAR(132)` |
+| Password/token | `TEXT` |
+| Status | `INTEGER NOT NULL DEFAULT 0 CHECK (status IN (0, 1))` |
+| Soft delete | `BOOLEAN NOT NULL DEFAULT FALSE` |
+| Timestamp | `TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP` |
+| Financial | `NUMERIC(18,8) NOT NULL DEFAULT 0.00000000` |
+| JSON | `JSON NOT NULL DEFAULT '{}'` |
+
+NEVER use PostgreSQL ENUM — always `VARCHAR + CHECK constraint`.
+
+## SQL File Content Order (strict)
+1. Comment: `-- Creating tbl_name for purpose`
+2. `DROP TABLE IF EXISTS public.tbl_name CASCADE;`
+3. `CREATE TABLE` block
+4. `COMMENT ON COLUMN` for every enum/flag column
+5. Per-table `CREATE INDEX` statements
+6. `ALTER TABLE ... OWNER TO <db_user>`
+7. `GRANT ALL ON TABLE ... TO <db_user>`
+8. Seed `INSERT` (reference tables only)
+
+## Index Strategy
+Always index: every FK column, (status + is_deleted) compound, created_at DESC on log tables, email + is_deleted on user tables.
+
+## Prisma Conventions (v4.0 — orm="prisma" only)
+- `tbl_users` → `model Users` (strip tbl_, PascalCase) + `@@map("tbl_users")`
+- `id` BIGINT IDENTITY → `id BigInt @id @default(autoincrement())`
+- `created_at` → `createdAt DateTime @default(now()) @map("created_at")`
+- `is_deleted` → `isDeleted Boolean @default(false) @map("is_deleted")`
+- After every model addition → `npx prisma generate`

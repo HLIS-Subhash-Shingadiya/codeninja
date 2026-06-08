@@ -1,0 +1,9 @@
+{
+  "servers": {
+    "codeninja": {
+      "type": "stdio",
+      "command": "node",
+      "args": ["${workspaceFolder}/.codeninja/mcp-server.js"]
+    }
+  }
+}

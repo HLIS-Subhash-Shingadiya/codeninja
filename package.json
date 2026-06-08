@@ -1,0 +1,25 @@
+{
+    "name": "codeninja",
+    "version": "4.0.1",
+    "description": "AI agent scaffolding system — NodeJS (JS/TS), ReactJS, and database projects. Multi-agent architecture with true parallel sub-agents. Supports Prisma ORM, TypeScript, and bcrypt/argon2 password hashing. IDE-aware: Claude Code, Antigravity, Cursor, VS Code.",
+    "private": false,
+    "bin": {
+        "codeninja": "cli.js"
+    },
+    "files": [
+        ".gitattributes",
+        "cli.js",
+        "mcp-server.js",
+        "agent/",
+        "commands/",
+        "tasks/",
+        "ide/",
+        "README.md"
+    ],
+    "dependencies": {
+        "@modelcontextprotocol/sdk": "^1.0.0"
+    },
+    "engines": {
+        "node": ">=18.0.0"
+    }
+}

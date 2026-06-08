@@ -1,0 +1,54 @@
+---
+description: codeninja MCP tools and context.json schema (v4.0). Always applied.
+globs: ["**/*"]
+alwaysApply: true
+---
+
+# codeninja — MCP Tools and Context (v4.0)
+
+## MCP Tools Quick Reference
+| Tool | Purpose | When |
+|---|---|---|
+| `context_read` | Load context.json | First on every activation |
+| `context_write` | Deep-merge updates | After every completed operation |
+| `context_clear_scratchpad` | Clear current_* key | After writing context |
+| `context_check_stale` | Detect unresolved ops | Step 0 of activation |
+| `service_scan` | Discover services on disk | Step 2 of activation |
+| `migration_next_number` | Next sequential migration # | Before any migration file |
+| `fs_read` | Read file from disk | Before modifying any file |
+| `fs_list` | List directory | When scanning structure |
+| `fs_exists` | Check file existence | Before conditional ops |
+| `file_insert_after` | Surgical insert | route_manager, swagger — never rewrite |
+| `file_contains` | Check for string | Before appending |
+| `run_drift_check` | Context vs disk | During /codeninja:sync |
+| `lint_file` | Lint generated JS/TS | After JS/TS generation |
+| `analyze_middleware_order` | Check middleware chain | During audit |
+| `analyze_encryption_library` | Verify encryption | During audit |
+| `analyze_language_keys` | Check i18n keys | During audit |
+
+## Context Schema (v4.0)
+```json
+{
+  "db": {
+    "type": "postgres|mysql|mongodb",
+    "orm": "none|prisma"
+  },
+  "services": {
+    "<name>": {
+      "type": "nodejs|reactjs",
+      "language": "javascript|typescript",
+      "hashing_library": "bcryptjs|argon2",
+      "port": 0,
+      "encryption_key": "", "encryption_iv": "", "api_key": ""
+    }
+  }
+}
+```
+
+**v4.0 new fields:** `db.orm`, `services[name].language`, `services[name].hashing_library`
+
+## Stale Scratchpad Recovery
+If `context_check_stale` returns stale keys:
+1. Surface to user: "Unfinished [operation] detected"
+2. Ask: continue or discard?
+3. If discard: call `context_clear_scratchpad`, then proceed

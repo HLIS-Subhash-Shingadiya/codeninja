@@ -1,0 +1,49 @@
+---
+description: ReactJS file generation standards — exact content for each generated React file.
+globs: ["**/src/pages/**", "**/src/components/**", "**/src/api/**"]
+alwaysApply: false
+---
+
+# codeninja — ReactJS File Generation Standards
+
+Read `.codeninja/tasks/generate-react-*.task.md` before generating each file.
+
+## src/api/apiClient.js
+- Axios instance with `baseURL: process.env.REACT_APP_BASE_URL`
+- Static headers: `api-key`, `Accept-Language: en`, `Content-Type: text/plain`
+- Request interceptor: `CryptoJS.AES.encrypt(JSON.stringify(data), key, {iv})` + token header
+- Response success: decrypt + JSON.parse; responsecode -1 → `logOutRedirectCall()`
+- Response error: 401 or ERR_NETWORK → `logOutRedirectCall()` + `showErrorMessage()`
+
+## src/api/apiHandler.js
+- Imports `axiosClient` from `./apiClient`
+- One exported async function per endpoint
+- No try/catch — interceptors handle errors
+- Example: `export const loginUser = (data) => axiosClient.post('/login', data)`
+
+## src/pages/Welcome/index.jsx
+- Functional component using project name from env/context
+- Imports `Welcome.module.css`
+- No data fetching, no state — pure welcome UI
+- First route in App.jsx at path `/`
+
+## src/App.jsx
+- React Router v6: `BrowserRouter` + `Routes` + `Route`
+- First route: `<Route path="/" element={<Welcome />} />`
+
+## src/index.jsx
+- `ReactDOM.createRoot(document.getElementById('root')).render(<App />)`
+
+## public/index.html
+- Single HTML shell with `<div id="root"></div>`
+- Links to `public/assets/css/style.css`
+- No inline JS or styles
+
+## .htaccess (both root and public/)
+```apache
+RewriteEngine On
+RewriteBase /
+RewriteCond %{REQUEST_FILENAME} !-f
+RewriteCond %{REQUEST_FILENAME} !-d
+RewriteRule ^ index.html [L]
+```

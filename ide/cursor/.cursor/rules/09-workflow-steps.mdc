@@ -1,0 +1,53 @@
+---
+description: Full workflow steps for all codeninja commands — init phases, api creation, DB operations.
+alwaysApply: false
+---
+
+# codeninja — Workflow Steps Reference (v4.0)
+
+Read `.codeninja/commands/<workflow>.workflow.md` for the full step-by-step execution of each command.
+Read `.codeninja/tasks/<task>.task.md` before generating any file.
+
+## /codeninja:init — Key Phases
+
+**Phase 0** (once per repo): ask-project-info-doc → ask-project-scope-of-work → ask-project-figma → synthesize summary
+
+**Phase 1** (mode + type): ask-init-mode → ask-project-type
+- NodeJS: ask-client-type → ask-language-type → ask-encrypted-transport → ask-supported-languages
+- ReactJS: ask-linked-service → inherit encryption/api values from linked backend
+
+**Phase 2** (database, skip for ReactJS): ask-database-type → ask-orm-type → ask-database-config
+- Fast mode: ask-database-name + ask-database-user only
+
+**Phase 3–5** (service identity + config): ask-service-name → ask-service-port → ask-service-description
+- Manual NodeJS: ask-package-name → ask-package-author → ask-api-key → ask-encryption-key → ask-redis-config → ask-hashing-library
+- Fast NodeJS: generate-fast-defaults (auto-sets port, api_key, encryption_key, language="javascript", hashing_library="bcryptjs", orm="none")
+
+**Phase 6** (confirm + generate): show-init-summary → single confirmation → ALL files generated silently
+
+**NodeJS Wave 1** (Foundation): package.json, .env, .gitignore, README.md, config/constants, config/template, logger/logging, utilities/encryption, **utilities/hashing**, languages/*, enc_dec.html/php, **tsconfig.json (TS only)**
+
+**NodeJS Wave 2** (Infrastructure): config/database (or config/prisma if orm=prisma), utilities/ioRedis, utilities/response
+
+**NodeJS Wave 3** (Service): config/common, utilities/validator, utilities/notification, middleware/rateLimiter
+
+**NodeJS Wave 4** (Middleware + Business): middleware/headerValidator, modules/v1/<Name>/route, modules/v1/<Name>/<name>_model, document/v1/swagger_doc.json
+
+**NodeJS Wave 5** (Orchestration): modules/v1/route_manager, app.js/ts
+
+**NodeJS Wave 6** (Docker): Dockerfile, .dockerignore
+
+## /codeninja:api — Key Steps
+1. Review existing modules (Phase 0)
+2. ask-target-service → ask-api-version → ask-module-name → ask-http-method → ask-route-path → ask-route-description
+3. ask-primary-table → ask-requires-auth
+4. Confirm → generate route.js/ts + _model.js/ts + append route_manager + patch swagger
+
+## /codeninja:db:create — Key Steps
+1. ask-table-purpose → ask-table-name → ask-table-file-number
+2. ask-table-needs-status → ask-table-needs-soft-delete
+3. Column loop: ask-column-name → ask-column-type → ask-column-is-enum → repeat until done
+4. ask-table-indexes
+5. ask-table-seed-data → if yes: collect-seed-data
+6. show-db-table-summary → confirm → generate SQL file + update create-schema.sql
+7. If orm=prisma: also append model to prisma/schema.prisma + `npx prisma generate`

@@ -1,0 +1,46 @@
+---
+description: NodeJS API architecture standards — 2-layer rule, SOP, middleware order. Applied to JS/TS files.
+globs: ["**/*.js", "**/*.ts"]
+alwaysApply: false
+---
+
+# codeninja — API Builder Standards (v4.0)
+
+## The 2-Layer Rule (absolute — no exceptions)
+- `route.js/ts` — HTTP only: validation, middleware, `res.json()` via sendResponse
+- `<module>_model.js/ts` — DB only: queries, business logic, no `res.json()`
+
+## 5-Step SOP for Every New Endpoint
+1. **ROUTING** — append to `route_manager.js/ts` via `file_insert_after` (never rewrite)
+2. **VALIDATION** — validatorjs schema in `route.js/ts`
+3. **CONTROLLER** — model call + try/catch in `route.js/ts`; call `sendResponse`
+4. **MODEL** — parameterized query or Prisma call in `<module>_model.js/ts`
+5. **LOCALIZE** — all strings in `languages/en.js/ts`; use `file_contains` before adding
+
+## Middleware Order (enforced — never change)
+```
+rateLimiter → extractLanguage → validateApiKey → [auth if protected] → decryptRequest → routeHandler
+```
+
+## Response Contract
+```javascript
+// Success
+sendResponse(req, res, 1, 'success_key', resultData)
+// Error
+sendResponse(req, res, 0, 'error_key', [])
+// Session expired (triggers frontend logout)
+sendResponse(req, res, -1, 'session_expired', [])
+```
+
+## Password Handling (v4.0)
+- NEVER use `encryption.js` for passwords — AES is reversible, not safe for storage
+- ALWAYS use `utilities/hashing.js`: `hashPassword(plain)` / `verifyPassword(plain, hash)`
+
+## ORM Rule (v4.0)
+- Read `context.db.orm` before generating model files
+- orm="none": parameterized SQL (`$1`, `$2` placeholders)
+- orm="prisma": `prisma.users.create({...})` — import singleton from `config/prisma`, never `new PrismaClient()`
+
+## Localizify Rules
+- ONLY `headerValidator.js/ts` and `response.js/ts` may import localizify or call `t()`
+- All other files use `sendResponse()`, `getMessage()`, or `req.t("key")`
