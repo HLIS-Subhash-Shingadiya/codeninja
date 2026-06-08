@@ -17,7 +17,7 @@ dependencies in the final image.
 
 ```dockerfile
 # Stage 1: Build dependencies
-FROM node:18-alpine AS builder
+FROM node:24-alpine AS builder
 
 WORKDIR /app
 
@@ -31,7 +31,7 @@ RUN npm ci
 COPY . .
 
 # Stage 2: Production image
-FROM node:18-alpine
+FROM node:24-alpine
 
 # Install dumb-init for proper signal handling
 RUN apk add --no-cache dumb-init

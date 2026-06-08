@@ -8,7 +8,7 @@ agent: nodejs-agent
 
 ## Purpose
 Provides a single reusable function for validating Express request body
-fields against a set of rules before the model function is called.
+fields against a Zod schema before the model function is called.
 Used inside `route.js` files — called after decryption, before any
 business logic. Returns a boolean so route handlers can exit early on
 invalid input without throwing.
@@ -21,38 +21,49 @@ Read `context.current_init.language` (or `context.services[name].language`).
 
 **TypeScript — generate `utilities/validator.ts`:**
 ```typescript
-import Validator from 'validatorjs';
-import { Request, Response, NextFunction } from 'express';
+import { z, ZodSchema } from 'zod';
+import { Request, Response } from 'express';
+import { sendResponse } from './response';
+import log from '../logger/logging';
 
 /**
- * Validates request body against validatorjs rules; calls next() if valid, sends 400 if not.
+ * Validates req.body against a Zod schema. Sends failure response and
+ * returns false if invalid. Returns true if valid.
  *
- * @param {Record<string, string>} rules - Validatorjs rule object.
- * @returns Express middleware function.
+ * @param {Request} req - Express request object.
+ * @param {Response} res - Express response object.
+ * @param {ZodSchema} schema - Zod schema to validate against.
+ * @returns {Promise<boolean>} True if valid, false if invalid (response already sent).
  */
-export function checkValidationRules(rules: Record<string, string>) {
-    return (req: Request, res: Response, next: NextFunction): void => {
-        const validation = new Validator(req.body, rules);
-        if (validation.fails()) {
-            res.status(400).json({ status: 0, message: 'Validation failed', data: validation.errors.all() });
-            return;
-        }
-        next();
-    };
+export async function checkValidationRules(
+    req: Request,
+    res: Response,
+    schema: ZodSchema
+): Promise<boolean> {
+    const result = schema.safeParse(req.body);
+    if (result.success) {
+        log.info('Validation passed');
+        return true;
+    }
+    const firstError = result.error.errors[0];
+    const errorMessage = `${firstError.path.join('.')}: ${firstError.message}`;
+    log.error('Validation failed', { error: errorMessage });
+    await sendResponse(req, res, 0, errorMessage, null);
+    return false;
 }
 ```
 
-**JavaScript — generate `utilities/validator.js` (existing behavior — see below)**
+**JavaScript — generate `utilities/validator.js` (see below)**
 
 ---
 
 ## Dependencies to Import
 
-- `validatorjs` — imported as `Validator` (capital V). This is the
-  validation rules engine. Package name: `validatorjs`.
-- `../utilities/response` — imports `sendResponse` to send the validation
-  error response directly from this function
-- `../logger/logging` — imports `log`
+- `zod` — imported as `{ z }`. The schema validation library.
+  `const { z } = require('zod');`
+- `./response` — imports `{ sendResponse }` to send the validation
+  error response directly from this function.
+- `../logger/logging` — imports `log`.
 
 ---
 
@@ -60,77 +71,97 @@ export function checkValidationRules(rules: Record<string, string>) {
 
 ---
 
-### checkValidationRules(req, res, rules, keywords)
+### async checkValidationRules(req, res, schema)
 
-**Purpose**: Runs a set of validation rules against `req.body`. If any
-rule fails, sends a 200 response with the first validation error message
-and returns false. If all rules pass, returns true and the route handler
-continues.
+**Purpose**: Validates `req.body` against a Zod schema. If validation
+fails, sends a response with the first error message and returns false.
+If validation passes, returns true and the route handler continues.
 
 **Parameters**:
 - `req` — Express request object. Body fields are read from `req.body`.
   `req.lang` must be set (by `extractLanguage`) for response translation.
-  `req` is also passed to `sendResponse` for language resolution.
 - `res` — Express response object. Passed to `sendResponse` if validation
   fails.
-- `rules` — plain object defining validation rules per field.
-  Format follows validatorjs syntax:
-  e.g. `{ email: "required|email", password: "required|min:8" }`
-- `keywords` — plain object mapping rule failure types to translation
-  keyword strings.
-  e.g. `{ "required.email": "rest_keywords_email_required" }`
-  These keywords are resolved via localizify the same way all other
-  messages are resolved. If a keyword mapping is not provided for a
-  specific rule failure, the raw validatorjs error string is used as
-  fallback.
+- `schema` — a Zod schema object (e.g. `z.object({ email: z.string().email() })`).
+  Defined inline in each `route.js` — not passed as a string rule set.
 
 **Flow**:
 
-1. Instantiate the validator:
-   Call `Validator.make(req.body, rules, keywords)`.
-   This creates a validator instance with the body data, rules, and
-   custom message keyword mappings.
+1. Call `schema.safeParse(req.body)`.
+   This returns `{ success: true, data: ... }` or
+   `{ success: false, error: ZodError }`.
+   Never throws.
 
-2. Call `.fails()` on the validator instance.
-   If it returns false — all rules passed. Log at info level: validation
-   passed. Return `true` immediately.
+2. If `result.success` is true — all rules passed. Log at info level:
+   "Validation passed". Return `true` immediately.
 
-3. If `.fails()` returns true — validation failed.
-   Call `.getErrors()` on the instance. This returns an object where keys
-   are field names and values are arrays of error message strings.
-   Extract the first error: take the first key from the errors object,
-   take the first string from its array. Store as `firstError`.
+3. If `result.success` is false — validation failed.
+   Extract the first error: `result.error.errors[0]`.
+   Build `errorMessage` string: `"<field>: <message>"` by joining
+   `firstError.path` with `"."` and appending `firstError.message`.
+   e.g. `"email: Invalid email"` or `"password: String must contain at
+   least 8 character(s)"`.
 
-4. Log at error level: the field name and first error message.
+4. Log at error level: `{ error: errorMessage }`.
 
-5. Call `sendResponse` from `utilities/response.js`:
-   - `req` — pass through
-   - `res` — pass through
-   - `statusCode` — `200`. Validation errors always return HTTP 200 with
-     an application-level failure code. This is the established pattern
-     in this codebase.
-   - `responseCode` — `"0"` indicating failure
-   - `messageKeyword` — pass `firstError` directly as the message.
-     Note: unlike other `sendResponse` calls where a keyword is passed
-     and resolved, here the error string from validatorjs may already be
-     a resolved string if the keywords mapping resolved it, or it may be
-     a raw rule description if no mapping was provided. Pass it as-is.
-   - `messageComponents` — `{}`
-   - `responseData` — `null`
+5. Call `await sendResponse(req, res, 0, errorMessage, null)`.
+   Response code `0` = failure. Message is the Zod error string directly
+   — no keyword lookup needed, Zod messages are human-readable already.
 
-6. Return `false` after calling `sendResponse`.
-   The route handler must check the return value and return immediately
-   if false — the response has already been sent.
+6. Return `false`. The route handler checks this and returns immediately
+   — the response has already been sent.
 
-7. This function is async because `sendResponse` is async. Always await
-   the `sendResponse` call before returning false.
+---
 
-**Usage pattern in route.js** (description only, no code):
-The route handler calls `checkValidationRules` with the rules object.
-It awaits the result. If the result is false, it returns immediately.
-If the result is true, it proceeds to call the model function.
-This means validation is always the first operation inside a route
-handler after decryption.
+## Schema Definition Pattern (for route.js)
+
+Route files define Zod schemas inline above the route handler:
+
+**JavaScript:**
+```javascript
+const { z } = require('zod');
+
+const loginSchema = z.object({
+    email: z.string().email(),
+    password: z.string().min(8),
+});
+
+// POST /login — Authenticates user and returns session token.
+router.post('/login', async (req, res) => {
+    const isValid = await checkValidationRules(req, res, loginSchema);
+    if (!isValid) return;
+    // ... model call
+});
+```
+
+**TypeScript:**
+```typescript
+import { z } from 'zod';
+
+const loginSchema = z.object({
+    email: z.string().email(),
+    password: z.string().min(8),
+});
+```
+
+### Common Zod rule equivalents (for agent reference when generating schemas):
+
+| Old validatorjs rule | Zod equivalent |
+|---|---|
+| `required` | `z.string()` (non-optional by default) |
+| `required\|string` | `z.string()` |
+| `required\|email` | `z.string().email()` |
+| `required\|min:8` | `z.string().min(8)` |
+| `required\|max:255` | `z.string().max(255)` |
+| `required\|numeric` | `z.number()` or `z.coerce.number()` |
+| `required\|integer` | `z.number().int()` |
+| `required\|boolean` | `z.boolean()` |
+| `sometimes\|string` | `z.string().optional()` |
+| `required\|in:a,b,c` | `z.enum(['a', 'b', 'c'])` |
+| `required\|array` | `z.array(z.unknown())` |
+
+The `keywords` parameter from the old `checkValidationRules(req, res, rules, keywords)`
+signature is removed — Zod generates human-readable error messages natively.
 
 ---
 
@@ -143,11 +174,12 @@ module.exports = { checkValidationRules }
 
 ## What This File Does NOT Do
 
-- Does not define validation rules — those are defined inline in each
+- Does not define validation schemas — those are defined inline in each
   `route.js` file where the context of required fields is known
 - Does not access the database
 - Does not read headers — only reads `req.body`
 - Does not send success responses — only sends failure responses
   and returns a boolean
-- Does not throw — returns false on validation failure, lets the route
-  handler decide what to do next
+- Does not throw — returns false on validation failure
+- Does not use validatorjs string syntax (`"required|email"`) — all
+  validation is Zod schema objects

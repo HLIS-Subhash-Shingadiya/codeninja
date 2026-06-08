@@ -85,10 +85,11 @@ can be excluded without modifying validation logic. Developer adds
 values here when needed.
 
 ### JWT_SECRET
-Read `process.env.KEY` once at module load time.
+Read `process.env.JWT_SECRET` once at module load time.
 Store as module-level constant `JWT_SECRET`.
-This is the same KEY used for AES encryption throughout the service
-and for JWT signing in `config/common.js` — they must always match.
+This is a dedicated secret for JWT signing — separate from `KEY` which
+is used for AES transport encryption. The two must never share the same
+value. If `JWT_SECRET` is missing at startup, the service must not start.
 Used by `jsonwebtoken.verify()` in validateToken.
 
 ---
@@ -179,7 +180,7 @@ decrypts it and compares against the expected value from constants.
 5. Verify the decrypted string as a JWT:
    Call `jsonwebtoken.verify(token, JWT_SECRET, { algorithms: ['HS256'] })`.
    JWT_SECRET is the module-level constant loaded at startup from
-   process.env.KEY. Algorithm must be HS256.
+   process.env.JWT_SECRET. Algorithm must be HS256.
    Wrap this call in the try/catch. If verification fails for any
    reason (expired, tampered, wrong algorithm, malformed) — the catch
    block handles the response. Do not throw manually.
@@ -232,7 +233,7 @@ every request.
 5. Verify the decrypted string as a JWT:
    Call `jsonwebtoken.verify(token, JWT_SECRET, { algorithms: ['HS256'] })`.
    JWT_SECRET is the module-level constant loaded at startup from
-   process.env.KEY — the same key used by common.generateSessionCode
+   process.env.JWT_SECRET — the same key used by common.generateSessionCode
    to sign the token. Algorithm must be HS256 — the same algorithm
    used at signing time.
    If verification fails for any reason (expired, tampered, wrong
@@ -384,6 +385,8 @@ files.
 - Does not use RSA PEM keys — JWT uses HMAC-SHA256 (HS256) with
   process.env.KEY, consistent with how tokens are signed in
   config/common.js generateSessionCode
+- Does not use `process.env.KEY` for JWT — JWT uses `process.env.JWT_SECRET`
+  exclusively. KEY is for AES transport encryption only.
 - Does not define getMessage, sendResponse, encrypt, or
   checkValidationRules — those live in their own utility files
 - Does not generate decryptRequest when `encrypted_transport == false` —

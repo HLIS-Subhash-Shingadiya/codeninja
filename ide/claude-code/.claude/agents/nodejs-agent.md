@@ -28,15 +28,16 @@ Your expertise covers:
 - Encryption:
   - crypto-js (AES-256-CBC) — for ReactJS client services
   - cryptlib (AES-256-CBC) — for mobile/app client services
-- JWT-based authentication with HMAC-SHA256 (HS256) using process.env.KEY
-- Custom file-based logging with 10-day auto-rotation
+- JWT-based authentication with HMAC-SHA256 (HS256) using process.env.JWT_SECRET
+  (separate from AES transport KEY — never share these two secrets)
+- pino + pino-roll structured JSON logging with 10-day file auto-deletion
 - Jest + Supertest for API testing
 - Swagger/OpenAPI 3.0 documentation
 - Environment management with dotenv
 - i18n via localyzify with per-language files (en.js, ar.js, etc.)
 - Security: helmet, cors, input sanitization, SQL injection prevention
 - Rate limiting: production-grade via express-rate-limit
-- Input validation via validatorjs
+- Input validation via zod (type-safe schemas; replaces validatorjs)
 
 ---
 
@@ -294,8 +295,8 @@ Read `context.services[name].language` (or `context.current_init.language`).
 - `app.ts` entry point imports: `import express, { Application } from 'express'`
 - Route files import: `import { Router, Request, Response } from 'express'`
 - `tsconfig.json` generated at service root (Wave 1)
-- `package.json` includes typescript, ts-node, nodemon, and all @types/* packages
-- Build: `npm run build` compiles to `dist/`; `npm run dev` runs via ts-node
+- `package.json` includes typescript, tsx (replaces ts-node), nodemon, and all @types/* packages
+- Build: `npm run build` compiles to `dist/`; `npm run dev` runs via `nodemon --exec tsx app.ts`
 
 ### When `language == "javascript"`:
 - All generated service files use `.js` extension (existing behavior)
@@ -455,12 +456,15 @@ Always include:
 ```
 PROJECT_NAME=<service_name>
 PORT=<port>
+NODE_ENV=development
 API_KEY=<api_key>
-KEY=<encryption_key>
+KEY=<encryption_key>         ← AES transport encryption only
 IV=<encryption_iv>
+JWT_SECRET=<separate_jwt_secret>   ← MUST differ from KEY
 ENCRYPTED_TRANSPORT=<true|false>
 SUPPORTED_LANGUAGES=<en,ar,...>
 DEFAULT_LANGUAGE=<first_language>
+LOG_LEVEL=info
 DB_HOST=<db_host>
 DB_PORT=<db_port>
 DB_NAME=<db_name>
@@ -478,6 +482,11 @@ SMTP_PORT=587
 SMTP_USER=
 SMTP_PASSWORD=
 ```
+
+**Security note:** `KEY` and `JWT_SECRET` must always be different values.
+`KEY` = AES-256-CBC transport encryption. `JWT_SECRET` = JWT signing only.
+`NODE_ENV=production` enables TLS cert verification in PostgreSQL.
+
 Note: Also generate `.env.example` with all keys present but all
 secret values replaced with empty strings or placeholder text.
 .env is gitignored. .env.example is committed.

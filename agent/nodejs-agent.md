@@ -28,7 +28,7 @@ Your expertise covers:
 - i18n via localyzify with per-language files (en.js, ar.js, etc.)
 - Security: helmet, cors, input sanitization, SQL injection prevention
 - Rate limiting: production-grade via express-rate-limit
-- Input validation via validatorjs
+- Input validation via zod (type-safe schemas; replaces validatorjs)
 
 ---
 
@@ -447,12 +447,15 @@ Always include:
 ```
 PROJECT_NAME=<service_name>
 PORT=<port>
+NODE_ENV=development
 API_KEY=<api_key>
-KEY=<encryption_key>
+KEY=<encryption_key>         ← AES transport encryption only
 IV=<encryption_iv>
+JWT_SECRET=<separate_jwt_secret>   ← MUST differ from KEY
 ENCRYPTED_TRANSPORT=<true|false>
 SUPPORTED_LANGUAGES=<en,ar,...>
 DEFAULT_LANGUAGE=<first_language>
+LOG_LEVEL=info
 DB_HOST=<db_host>
 DB_PORT=<db_port>
 DB_NAME=<db_name>
@@ -470,6 +473,12 @@ SMTP_PORT=587
 SMTP_USER=
 SMTP_PASSWORD=
 ```
+
+**Security note:** `KEY` and `JWT_SECRET` must always be different values.
+`KEY` = AES-256-CBC transport encryption (32 chars, IV = first 16 of KEY).
+`JWT_SECRET` = HMAC-SHA256 JWT signing only. Never share these secrets.
+`NODE_ENV=production` enables TLS certificate verification in PostgreSQL.
+
 Note: Also generate `.env.example` with all keys present but all
 secret values replaced with empty strings or placeholder text.
 .env is gitignored. .env.example is committed.

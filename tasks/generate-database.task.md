@@ -77,8 +77,11 @@ from process.env:
 - `database` from `process.env.DATABASE_NAME`
 - `password` from `process.env.DATABASE_PASSWORD`
 - `port` from `process.env.DATABASE_PORT`
-- `ssl` set to `{ rejectUnauthorized: false }` — required for most
-  hosted PostgreSQL providers including AWS RDS and Supabase.
+- `ssl` — read `process.env.NODE_ENV`. If `"production"`, set to
+  `{ rejectUnauthorized: true }`. Otherwise set to `false` (disabled
+  for local development). This ensures TLS certificate verification in
+  production while allowing unencrypted local connections.
+  Generated code: `ssl: process.env.NODE_ENV === 'production' ? { rejectUnauthorized: true } : false`
 
 **Pool error handler**:
 Register a listener on the pool's `error` event using `pool.on('error',
@@ -173,7 +176,10 @@ process.env values:
 `mongodb://${process.env.DATABASE_USER}:${process.env.DATABASE_PASSWORD}
 @${process.env.DATABASE_HOST}:${process.env.DATABASE_PORT}/
 ${process.env.DATABASE_NAME}`
-Options: `{ useNewUrlParser: true, useUnifiedTopology: true }`
+No additional options object needed — `useNewUrlParser` and
+`useUnifiedTopology` were removed in Mongoose 6 and MongoDB driver 4.
+Passing them now causes deprecation warnings. Call `mongoose.connect(uri)`
+with just the connection string.
 
 Wrap in an async immediately-invoked function. On connection success —
 log at info level. On error — log at critical level and call

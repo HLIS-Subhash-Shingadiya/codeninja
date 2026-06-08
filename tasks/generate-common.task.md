@@ -43,8 +43,15 @@ All function signatures typed.
   JWT signing.
 - `../utilities/ioRedis` — imported as `redis`. Used in
   `generateSessionCode` to store the session version.
-- `moment` — imported as `moment`. Available for date formatting in
-  utility functions.
+- `crypto` — Node.js built-in. Imported as `const crypto = require('crypto')`.
+  Used for secure random token generation. No install required.
+- `dayjs` — imported as `dayjs`, with UTC plugin:
+  ```javascript
+  const dayjs = require('dayjs');
+  const utc = require('dayjs/plugin/utc');
+  dayjs.extend(utc);
+  ```
+  Available for date formatting in utility functions. Replaces moment.
 
 ---
 
@@ -86,9 +93,10 @@ functions to create a new session. Returns the signed JWT string.
    - `version` — newVersion integer
 
 3. Sign the JWT:
-   Call `jwt.sign(payload, process.env.KEY, { algorithm: 'HS256' })`.
-   Note: this uses HMAC-SHA256 with the KEY from .env as the secret —
-   not RSA PEM keys. No expiration is set — session invalidation is
+   Call `jwt.sign(payload, process.env.JWT_SECRET, { algorithm: 'HS256' })`.
+   Note: uses HMAC-SHA256 with `JWT_SECRET` — a dedicated secret separate
+   from `KEY` (which is for AES transport encryption only). These must
+   never be the same value. No expiration is set — session invalidation is
    handled entirely by the Redis version mechanism.
    Store the signed token string as `jwtToken`.
 

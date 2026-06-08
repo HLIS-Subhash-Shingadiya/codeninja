@@ -7,12 +7,11 @@ agent: nodejs-agent
 # File: logger/logging.js
 
 ## Purpose
-Custom file-based logger for the service. Every other file in the service
-imports this module and calls its level functions directly. No third-party
-logging library is used — this is a pure Node.js implementation using fs,
-path, and moment. It writes structured JSON log entries simultaneously to
-the console and to a daily rotating log file. It auto-deletes files older
-than 10 days.
+Structured logger for the service built on pino. Writes JSON log entries
+simultaneously to stdout and to a daily rotating file using pino-roll.
+Automatically deletes log files older than 10 days on module init.
+Exports a compatibility wrapper so all existing `log.info('message', data)`
+call sites work without change.
 
 ---
 
@@ -20,250 +19,277 @@ than 10 days.
 
 Read `context.current_init.language` (or `context.services[name].language`).
 
-**TypeScript — generate `logger/logging.ts`:**
-Same custom file-based logger as JS variant with typed function signatures.
-`export function log(message: string, level?: 'info' | 'error' | 'warn'): void`
-
-**JavaScript — generate `logger/logging.js` (existing behavior — see below)**
+**TypeScript — generate `logger/logging.ts`** (see TypeScript section below)
+**JavaScript — generate `logger/logging.js`** (see JavaScript section below)
 
 ---
 
 ## Dependencies to Import
 
-- `fs` — Node.js built-in. Used for file existence checks, directory
-  creation, appending log entries, reading directory contents, and
-  deleting old files.
-- `path` — Node.js built-in. Used to construct absolute file paths for
-  the logs directory and individual log files.
-- `moment` — third-party. Used for all date/time formatting. All
-  operations use UTC via `moment.utc()` — never local time.
+- `pino` — structured JSON logger. `const pino = require('pino')`
+- `pino-roll` — daily file rotation transport for pino.
+  Used via `pino.transport(...)` — never imported directly.
+- `fs` — Node.js built-in. Used for directory creation and file
+  deletion in cleanup function.
+- `path` — Node.js built-in. Used for path construction.
+
+No third-party date library in this file — use native `Date` and
+`toISOString()` for all date operations. No moment, no dayjs here.
 
 ---
 
-## Module-Level Definitions
+## JavaScript — generate `logger/logging.js`
 
-### levels
-A plain object that maps each log level name to its numeric severity value.
-The defined levels in ascending severity order are:
-- `debug` → 10
-- `info` → 20
-- `warning` → 30
-- `error` → 40
-- `critical` → 50
-- `alert` → 60
+```javascript
+const pino = require('pino');
+const fs = require('fs');
+const path = require('path');
 
-These numeric values are stored in every log entry alongside the level
-name string. This allows log consumers and analysis tools to filter by
-numeric threshold without string comparison.
+const logsDir = path.join(__dirname, 'logs');
 
----
+// ─── Directory + cleanup ────────────────────────────────────────────────────
 
-## Internal Functions (not exported)
+/**
+ * Ensures the logs directory exists, creating it if needed.
+ */
+function ensureLogsDir() {
+    if (!fs.existsSync(logsDir)) {
+        fs.mkdirSync(logsDir, { recursive: true });
+    }
+}
 
----
+/**
+ * Deletes log files older than 10 days from the logs directory.
+ * Only deletes files matching the YYYY-MM-DD.log.json naming pattern.
+ */
+function cleanOldLogs() {
+    try {
+        const tenDaysAgo = Date.now() - (10 * 24 * 60 * 60 * 1000);
+        const files = fs.readdirSync(logsDir);
+        for (const file of files) {
+            if (!file.endsWith('.log.json')) continue;
+            const datePart = file.replace('.log.json', '');
+            const fileTs = new Date(datePart + 'T00:00:00.000Z').getTime();
+            if (!isNaN(fileTs) && fileTs < tenDaysAgo) {
+                try {
+                    fs.unlinkSync(path.join(logsDir, file));
+                } catch (e) {
+                    console.error('Failed to delete old log:', file, e.message);
+                }
+            }
+        }
+    } catch (e) {
+        console.error('Log cleanup failed:', e.message);
+    }
+}
 
-### getLogFileName()
+ensureLogsDir();
+cleanOldLogs(); // Runs once at startup — removes files older than 10 days
 
-**Purpose**: Returns the filename string for today's log file.
+// ─── Pino instance ──────────────────────────────────────────────────────────
 
-**Flow**:
-1. Get the current UTC date using `moment.utc()`.
-2. Format it as `YYYY-MM-DD`.
-3. Return the string `<formatted_date>.log.json`.
-   Example return value: `2026-03-16.log.json`
+const pinoInstance = pino(
+    { level: process.env.LOG_LEVEL || 'info' },
+    pino.transport({
+        targets: [
+            {
+                target: 'pino/file',
+                options: { destination: 1 },   // stdout
+                level: process.env.LOG_LEVEL || 'info',
+            },
+            {
+                target: 'pino-roll',
+                options: {
+                    file: path.join(logsDir, '%Y-%m-%d.log.json'),
+                    frequency: 'daily',
+                    utc: true,
+                    mkdir: true,
+                    size: '50m',
+                },
+                level: process.env.LOG_LEVEL || 'info',
+            },
+        ],
+    })
+);
 
-This function is called on every write — it always reflects the current
-UTC date at the time of the log call, not the date when the module loaded.
-This ensures that log entries written after midnight go into the new day's
-file automatically without any restart.
+// ─── Compatibility wrapper ───────────────────────────────────────────────────
+// Preserves the existing log.info('message', data) call signature used
+// across all generated files. Internally maps to pino's (data, message) order.
 
----
+const log = {
+    /**
+     * Logs a debug-level message.
+     * @param {string} message - Log message.
+     * @param {Object} [data={}] - Additional context object.
+     */
+    debug: (message, data = {}) => pinoInstance.debug(data, message),
 
-### ensureLogsDir()
+    /**
+     * Logs an info-level message.
+     * @param {string} message - Log message.
+     * @param {Object} [data={}] - Additional context object.
+     */
+    info: (message, data = {}) => pinoInstance.info(data, message),
 
-**Purpose**: Guarantees the `logs/` directory exists before any file
-write is attempted. Returns the absolute path to the logs directory.
+    /**
+     * Logs a warning-level message.
+     * @param {string} message - Log message.
+     * @param {Object} [data={}] - Additional context object.
+     */
+    warning: (message, data = {}) => pinoInstance.warn(data, message),
 
-**Flow**:
-1. Construct the absolute path to the logs directory using `path.join`
-   with `__dirname` and the string `'logs'`. The logs directory sits
-   inside the same directory as `logging.js` itself — which is `logger/`.
-   So the final path resolves to `<service_root>/logger/logs/`.
-2. Check if the directory exists using `fs.existsSync`.
-3. If it does not exist — create it using `fs.mkdirSync` with the option
-   `{ recursive: true }`. The recursive option ensures no error is thrown
-   if a parent directory is also missing.
-4. Return the absolute path string.
+    /**
+     * Logs an error-level message.
+     * @param {string} message - Log message.
+     * @param {Object} [data={}] - Additional context object.
+     */
+    error: (message, data = {}) => pinoInstance.error(data, message),
 
----
+    /**
+     * Logs a critical-level message (maps to pino fatal).
+     * @param {string} message - Log message.
+     * @param {Object} [data={}] - Additional context object.
+     */
+    critical: (message, data = {}) => pinoInstance.fatal(data, message),
 
-### logToFile(logEntry)
+    /**
+     * Logs an alert-level message (maps to pino fatal).
+     * @param {string} message - Log message.
+     * @param {Object} [data={}] - Additional context object.
+     */
+    alert: (message, data = {}) => pinoInstance.fatal(data, message),
+};
 
-**Purpose**: Writes a single log entry object to the current day's log
-file. Triggers old file cleanup when a new file is created for the day.
-
-**Parameters**:
-- `logEntry` — a plain object representing one log entry. Already fully
-  formed by `doLog` before being passed here.
-
-**Flow**:
-1. Call `ensureLogsDir()` to get the logs directory path.
-2. Call `getLogFileName()` to get today's filename.
-3. Construct the full file path by joining the directory and filename.
-4. Check if the file already exists using `fs.existsSync`. Store the
-   result as `isNewFile` — true if the file does not yet exist.
-5. Append the log entry to the file using `fs.appendFileSync`.
-   The format is: `JSON.stringify(logEntry)` followed by a newline
-   character `\n`. Encoding is `utf8`.
-   Using `appendFileSync` means each log entry is one line. The file is
-   a newline-delimited JSON file (NDJSON format) — one JSON object per
-   line, not a JSON array.
-6. If `isNewFile` is true — call `cleanOldLogs(logsDir)`. Old log
-   cleanup only runs when a new daily file is first created, not on
-   every write. This avoids the performance cost of scanning the
-   directory on every single log call.
-7. Wrap the entire function body in a try/catch. On any error — write
-   to `console.error` with two lines: one describing the write failure
-   and one dumping the failed log entry. This is the last-resort fallback.
-   The logger must never throw or crash the application.
-
----
-
-### doLog(levelName, loggerData, message, data)
-
-**Purpose**: Core formatter and dispatcher. Normalizes the input,
-builds the structured log entry object, writes to console, and writes
-to file.
-
-**Parameters**:
-- `levelName` — string key from the levels object. e.g. `"info"`,
-  `"error"`.
-- `loggerData` — plain object of static context fields bound to this
-  logger instance. Spread into every entry this logger produces.
-  For the default logger this is an empty object.
-- `message` — string describing what happened.
-- `data` — additional context object. Defaults to empty object if not
-  provided.
-
-**Flow**:
-1. Normalize the `data` parameter:
-   - If `data` itself is an instance of `Error` — replace it with
-     `{ error: data }` so it becomes a keyed object.
-   - If `data.error` exists and is an instance of `Error` — replace
-     `data.error` with a plain object containing two keys:
-     `message` (the error's message string) and `stack` (the error's
-     stack trace string). This serializes the Error object since
-     `JSON.stringify` on a raw Error produces `{}`.
-
-2. Build the log entry object by spreading in this exact order:
-   - `time`: current UTC datetime formatted as `YYYY-MM-DD HH:mm:ss`
-     using `moment.utc()`.
-   - `level`: the numeric value from the levels object for this levelName.
-   - `levelName`: the string level name.
-   - All keys from `loggerData` spread in (static context fields).
-   - `message`: the message string.
-   - All keys from `data` spread in (dynamic context fields).
-   The spread order means that `data` keys can technically overwrite
-   `loggerData` keys if they share the same name. This is intentional —
-   per-call context takes priority over instance-level context.
-
-3. Write the entry to console: call `console.log` with
-   `JSON.stringify(logEntry)`. This produces a single-line JSON string
-   on stdout. This happens on every log call regardless of level —
-   there is no console level filtering.
-
-4. Call `logToFile(logEntry)` to write to the file.
-
----
-
-### cleanOldLogs(logsDir)
-
-**Purpose**: Scans the logs directory and deletes any log files that are
-older than 10 days from the current UTC date.
-
-**Parameters**:
-- `logsDir` — absolute path string to the logs directory.
-
-**Flow**:
-1. Read all filenames in the directory using `fs.readdirSync`. This
-   returns an array of filename strings.
-2. Calculate the cutoff date: `moment.utc().subtract(10, 'days')`. Store
-   as `tenDaysAgo`.
-3. For each filename in the array:
-   a. Check if the filename ends with `.log.json`. Skip any file that
-      does not match — never delete non-log files from this directory.
-   b. Extract the date portion of the filename by splitting on `.log.json`
-      and taking the first segment. This gives the `YYYY-MM-DD` date
-      string.
-   c. Parse the date string using `moment.utc(datePart, 'YYYY-MM-DD')`.
-   d. If the parsed date is before `tenDaysAgo` using `.isBefore()` —
-      delete the file using `fs.unlinkSync` with the full path.
-   e. Wrap the delete in a try/catch. On failure — write to
-      `console.error` with the filename. Never throw. A failed delete
-      of an old log file must not affect anything else.
-
----
-
-## Logger Factory Function
-
-### Logger(loggerData)
-
-**Purpose**: Factory function that creates a logger instance. Each instance
-is a plain object where every key is a level name and every value is a
-function that logs at that level. The `loggerData` parameter allows creating
-named or contextualized sub-loggers, though the default export uses an
-empty context.
-
-**Parameters**:
-- `loggerData` — plain object. Default is empty object `{}`. Any keys
-  provided here are spread into every log entry produced by this instance.
-  Useful for adding a `module` or `service` field to all entries from a
-  specific context.
-
-**Flow**:
-1. Use `Object.keys(levels)` to get all level name strings.
-2. Use `Object.fromEntries` combined with `.map` to build an object where:
-   - Each key is a level name string (e.g. `"info"`, `"error"`).
-   - Each value is a function that accepts `(message, data = {})` and
-     calls `doLog(levelName, loggerData, message, data)`.
-3. Return the resulting object.
-
-The returned object has exactly these callable methods:
-`debug(message, data)`, `info(message, data)`, `warning(message, data)`,
-`error(message, data)`, `critical(message, data)`, `alert(message, data)`.
-
-All parameters for all methods follow the same pattern:
-- `message` — required string describing the event.
-- `data` — optional plain object with additional context. Defaults to
-  empty object if not provided. Can also be an Error instance directly.
-
----
-
-## Module Export
-```
-const log = Logger();
 module.exports = log;
 ```
 
-A single default logger instance is created with empty context and
-exported. Every file in the service imports this same instance.
-The `Logger` factory itself is not exported — only the instance.
+---
 
-This means all files share one logger with no per-file context fields.
-If a future need arises for per-module logging context, `Logger` can
-be exported and instantiated per file — but the default pattern is the
-single shared instance.
+## TypeScript — generate `logger/logging.ts`
+
+```typescript
+import pino from 'pino';
+import fs from 'fs';
+import path from 'path';
+
+const logsDir = path.join(__dirname, 'logs');
+
+function ensureLogsDir(): void {
+    if (!fs.existsSync(logsDir)) {
+        fs.mkdirSync(logsDir, { recursive: true });
+    }
+}
+
+function cleanOldLogs(): void {
+    try {
+        const tenDaysAgo = Date.now() - (10 * 24 * 60 * 60 * 1000);
+        const files = fs.readdirSync(logsDir);
+        for (const file of files) {
+            if (!file.endsWith('.log.json')) continue;
+            const datePart = file.replace('.log.json', '');
+            const fileTs = new Date(datePart + 'T00:00:00.000Z').getTime();
+            if (!isNaN(fileTs) && fileTs < tenDaysAgo) {
+                try {
+                    fs.unlinkSync(path.join(logsDir, file));
+                } catch (e: unknown) {
+                    console.error('Failed to delete old log:', file, (e as Error).message);
+                }
+            }
+        }
+    } catch (e: unknown) {
+        console.error('Log cleanup failed:', (e as Error).message);
+    }
+}
+
+ensureLogsDir();
+cleanOldLogs();
+
+const pinoInstance = pino(
+    { level: process.env.LOG_LEVEL || 'info' },
+    pino.transport({
+        targets: [
+            {
+                target: 'pino/file',
+                options: { destination: 1 },
+                level: process.env.LOG_LEVEL || 'info',
+            },
+            {
+                target: 'pino-roll',
+                options: {
+                    file: path.join(logsDir, '%Y-%m-%d.log.json'),
+                    frequency: 'daily',
+                    utc: true,
+                    mkdir: true,
+                    size: '50m',
+                },
+                level: process.env.LOG_LEVEL || 'info',
+            },
+        ],
+    })
+);
+
+type LogData = object | Error;
+
+const log = {
+    debug:    (message: string, data: LogData = {}) => pinoInstance.debug(data, message),
+    info:     (message: string, data: LogData = {}) => pinoInstance.info(data, message),
+    warning:  (message: string, data: LogData = {}) => pinoInstance.warn(data, message),
+    error:    (message: string, data: LogData = {}) => pinoInstance.error(data, message),
+    critical: (message: string, data: LogData = {}) => pinoInstance.fatal(data, message),
+    alert:    (message: string, data: LogData = {}) => pinoInstance.fatal(data, message),
+};
+
+export default log;
+```
+
+---
+
+## Log Level Behavior
+
+| Level name | pino method | pino level |
+|---|---|---|
+| debug | debug | 20 |
+| info | info | 30 |
+| warning | warn | 40 |
+| error | error | 50 |
+| critical | fatal | 60 |
+| alert | fatal | 60 |
+
+Level filtering is controlled by `process.env.LOG_LEVEL`. Default: `'info'`.
+Any log entry below the configured level is silently dropped by pino.
+In production, set `LOG_LEVEL=warn` to suppress info/debug output.
+
+---
+
+## File Naming
+
+pino-roll creates files named `YYYY-MM-DD.log.json` in the `logger/logs/`
+directory. Each UTC day gets a new file. Files are in NDJSON format
+(newline-delimited JSON) — one JSON object per line.
+
+The `cleanOldLogs()` function expects filenames in exactly this format.
+It parses the `YYYY-MM-DD` date prefix and deletes files where that date
+is more than 10 days before the current UTC date. Called once at module
+init (startup).
+
+---
+
+## .env additions required by this file
+
+Add to the `.env` template:
+```
+LOG_LEVEL=info
+```
+Production: set to `warn` or `error` to suppress verbose output.
 
 ---
 
 ## What This File Does NOT Do
 
-- Does not use winston, bunyan, pino, or any other logging library
-- Does not filter log entries by level — all levels write to both
-  console and file always
-- Does not support log streaming, remote transports, or webhooks
-- Does not rotate files mid-day — one file per UTC day only
-- Does not compress old log files before deletion
-- Does not read or parse existing log entries — write-only
-- Does not throw under any circumstance — all errors are caught and
-  written to stderr as a last resort
+- Does not use winston, bunyan, or any other logging library
+- Does not use moment or dayjs — date operations use native Date only
+- Does not export the raw pino instance — only the compatibility wrapper
+- Does not implement per-module child loggers (can be added later via
+  `pinoInstance.child({ module: 'auth' })` if needed)
+- Does not support log streaming or remote transports
+- Does not throw under any circumstance — cleanup errors go to stderr only

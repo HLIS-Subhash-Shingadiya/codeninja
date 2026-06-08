@@ -26,21 +26,21 @@ Read `context.current_init.language` (or `context.services[name].language`).
 **TypeScript — generate `route.ts`:**
 ```typescript
 import { Router, Request, Response } from 'express';
-import Validator from 'validatorjs';
+import { z } from 'zod';
 import { sendResponse } from '../../utilities/response';
+import { checkValidationRules } from '../../utilities/validator';
 import * as Model from './<module>_model';
 
 const router = Router();
 
+const <module>Schema = z.object({
+    field: z.string(),
+});
+
 // POST /<path> — <endpoint description>
 router.post('/<path>', async (req: Request, res: Response) => {
-    const rules: Record<string, string> = {
-        field: 'required|string'
-    };
-    const validation = new Validator(req.body, rules);
-    if (validation.fails()) {
-        return sendResponse(req, res, 0, 'validation_error', validation.errors.all());
-    }
+    const isValid = await checkValidationRules(req, res, <module>Schema);
+    if (!isValid) return;
     try {
         const result = await Model.functionName(req.body, 0, '');
         return sendResponse(req, res, result.responsecode, result.responsemsg, result.responsedata);
@@ -59,6 +59,9 @@ export default router;
 ## Dependencies to Import
 
 - `express` — for `express.Router()`
+- `zod` — imported as `{ z }`. Used to define validation schemas at
+  module level (above the router). Only import on routes that have
+  POST/PUT/PATCH handlers.
 - `./<module>_model` — imported using the lowercase module name.
   e.g. for module `Auth` → `require('./auth_model')`
 - `../../../utilities/response` — imported as `{ sendResponse }`.
@@ -160,23 +163,24 @@ Flow:
 Handler receives `req` and `res`. Handler is async.
 
 Flow:
-1. Assign `let request = req.body`. The body is already decrypted by
+1. Define a Zod schema above the router definition (module-level constant,
+   not inside the handler). Agent reads `context.current_api.primary_table`
+   columns from `context.db.schema` to generate appropriate Zod rules.
+   Example:
+   ```javascript
+   const loginSchema = z.object({
+       email: z.string().email(),
+       password: z.string().min(8),
+   });
+   ```
+2. Assign `let request = req.body`. The body is already decrypted by
    `decryptRequest` middleware if encrypted_transport is true.
-2. Define `rules` object — keys are field names, values are validatorjs
-   rule strings. Agent reads `context.current_api.primary_table` columns
-   from `context.db.schema` to suggest relevant rules.
-3. Define `messages` object — keys are rule names like `'required'`
-   and `'email'`, values use `req.languageData.<key>` to get the
-   translated rule message. For example:
-   `'required': req.languageData.required`
-   `'email': req.languageData.email`
-   Only include message overrides for rules actually used in `rules`.
-4. Log at info level: route name + "request" with the request object.
-5. Call `await checkValidationRules(req, res, rules, messages)`.
-   Store result as `isValid`.
-6. If `isValid` is false — return immediately. Response already sent.
-7. If `isValid` is true — call the model function same as GET pattern.
-8. Call `sendResponse`.
+3. Log at info level: route name + "request" with the request object.
+4. Call `const isValid = await checkValidationRules(req, res, <schema>)`.
+5. If `isValid` is false — return immediately. Response already sent by
+   checkValidationRules.
+6. If `isValid` is true — call the model function same as GET pattern.
+7. Call `sendResponse`.
 
 ### DELETE route pattern
 

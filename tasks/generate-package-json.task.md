@@ -50,19 +50,27 @@ choice:
 
 - `express` — web framework
 - `dotenv` — environment variable loading
-- `localizify` — i18n translation
-- `moment` — date/time formatting and manipulation
+- `localizify` — i18n translation. Pin to `^3.0.0`.
+- `dayjs` — date/time formatting and manipulation. Replaces moment.
+  Always include `dayjs/plugin/utc` (bundled with dayjs, no extra install).
 - `jsonwebtoken` — JWT signing and verification
-- `ioredis` — Redis client
-- `nodemailer` — email sending
-- `firebase-admin` — push notifications via FCM
-- `validatorjs` — request body validation
+- `ioredis` — Redis client (lazy-connected — see generate-ioRedis)
+- `nodemailer` — email sending (lazy-loaded — see generate-notification)
+- `firebase-admin` — push notifications via FCM (lazy-loaded — see
+  generate-notification). Always included in package.json for
+  install-time availability; loaded in memory only on first push send.
+- `zod` — request body validation. Replaces validatorjs.
 - `pg-format` — safe dynamic SQL query building
 - `express-rate-limit` — rate limiting middleware
 - `cors` — cross-origin resource sharing
-- `helmet` — HTTP security headers (include even if not in app.js
-  currently — standard security practice)
-- `rand-token` — random token generation used in common.js
+- `helmet` — HTTP security headers
+- `pino` — structured JSON logger
+- `pino-roll` — daily log file rotation transport for pino
+
+**Removed from previous versions:**
+- `moment` → replaced by `dayjs`
+- `rand-token` → replaced by built-in `crypto.randomBytes()`
+- `validatorjs` → replaced by `zod`
 
 ---
 
@@ -128,23 +136,28 @@ Add to `scripts`:
 
 When `context.current_init.language == "typescript"`:
 
-Replace the default `"start": "node app.js"` with these scripts:
+Replace the default scripts with:
 ```json
-"dev": "nodemon --exec ts-node app.ts",
+"dev": "nodemon --exec tsx app.ts",
 "build": "tsc",
 "start": "node dist/app.js",
-"start:dev": "ts-node app.ts"
+"start:dev": "tsx app.ts"
 ```
 
 Add to `devDependencies`:
 ```json
 "typescript": "^5.4.0",
-"ts-node": "^10.9.2",
+"tsx": "^4.0.0",
 "nodemon": "^3.1.0",
 "@types/node": "^20.14.0",
 "@types/express": "^4.17.21",
-"@types/cors": "^2.8.17"
+"@types/cors": "^2.8.17",
+"@types/pino": "^7.0.0"
 ```
+
+**Note:** `tsx` replaces `ts-node`. It uses esbuild internally, giving
+~10x faster TypeScript execution with no separate compilation step needed
+for development. No tsconfig changes required.
 
 Note: If `hashing_library == "bcryptjs"`, also add `"@types/bcryptjs": "^2.4.4"` to devDependencies (already covered in Hashing Library Dependencies section — do not duplicate).
 
@@ -178,6 +191,6 @@ npm install
   dependencies to allow minor/patch updates
 - Does not include a `engines` field — Node version constraint is
   out of scope for scaffolding
-- Does not include pre/post scripts
+- Does not include pre/post scripts (except Prisma postinstall)
 - Does not configure Jest in package.json — a separate jest.config.js
   can be added later if needed

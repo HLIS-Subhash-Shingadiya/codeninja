@@ -29,51 +29,76 @@ All function parameters and returns explicitly typed.
 
 ## Dependencies to Import
 
-- `firebase-admin` — imported as `admin`. Used for FCM push
-  notifications.
-- `fs` — Node.js built-in. Used to read the Firebase service account
-  credentials file.
-- `nodemailer` — imported as `nodemailer`. Used for sending emails.
-- `../config/constants` — imported as `GLOBALS`. Used for APP_NAME,
-  FIREBASE_ADMIN_JSONFILE, LOGO, and other branding values.
-- `../config/common` — imported as `common`. Used for the
+- `firebase-admin` — NOT imported at the top level. Loaded lazily via
+  `require('firebase-admin')` on first push notification call. See
+  Lazy Init section below.
+- `nodemailer` — NOT imported at the top level. Loaded lazily via
+  `require('nodemailer')` on first email send call. See Lazy Init
+  section below.
+- `fs` — Node.js built-in. Imported at the top. Used to read the
+  Firebase service account credentials file.
+- `../config/constants` — imported as `GLOBALS` at top level. Used for
+  APP_NAME, FIREBASE_ADMIN_JSONFILE, LOGO, and other branding values.
+- `../config/common` — imported as `common` at top level. Used for the
   `insertNotification` helper to persist notification records.
-- `../logger/logging` — imported as `logger`. Used throughout for
-  info and error logging.
-- `../utilities/response` — imports `{ getMessage }`. Used to resolve
-  push notification message text from language keys. Never import
-  localizify or call t() directly in this file.
+- `../logger/logging` — imported as `logger` at top level. Used
+  throughout for info and error logging.
+- `../utilities/response` — imports `{ getMessage }` at top level. Used
+  to resolve push notification message text from language keys. Never
+  import localizify or call t() directly in this file.
 
 ---
 
-## Module-Level Setup
+## Lazy Init Pattern
 
-### Firebase Initialization
-Before the class definition, at module level:
+Neither `firebase-admin` nor `nodemailer` is loaded when the module is
+first required. Both are large optional dependencies — a service that
+sends no emails or push notifications should not pay their startup cost
+or fail if they are not configured.
 
-1. Read the Firebase service account credentials file:
-   Use `fs.readFileSync(GLOBALS.FIREBASE_ADMIN_JSONFILE, 'utf8')` and
-   parse with `JSON.parse`. Store as `serviceAccount`.
+### _getFirebaseAdmin() — private lazy loader
+```javascript
+let _admin = null;
+function _getFirebaseAdmin() {
+    if (!_admin) {
+        const admin = require('firebase-admin');
+        const serviceAccount = JSON.parse(
+            require('fs').readFileSync(GLOBALS.FIREBASE_ADMIN_JSONFILE, 'utf8')
+        );
+        admin.initializeApp({ credential: admin.credential.cert(serviceAccount) });
+        _admin = admin;
+        logger.info('Firebase Admin SDK initialized');
+    }
+    return _admin;
+}
+```
+Called once on the first push notification. Subsequent calls return the
+cached `_admin`. If the service file is missing, the error surfaces on
+the first push send — not at startup.
 
-2. Initialize Firebase Admin SDK:
-   Call `admin.initializeApp({ credential: admin.credential.cert(serviceAccount) })`.
-
-This happens once at module load. If the service file is missing, the
-require will throw at startup — this is correct behavior. Firebase must
-be configured before the service starts.
-
-### Nodemailer Transporter
-At module level, after Firebase init, create a nodemailer transporter:
-Call `nodemailer.createTransport()` with SMTP configuration read from
-process.env:
-- `host` from `process.env.SMTP_HOST`
-- `port` from `process.env.SMTP_PORT` parsed as integer
-- `secure` — set to `true` if SMTP_PORT is 465, otherwise `false`
-- `auth` object with:
-  - `user` from `process.env.SMTP_USER`
-  - `pass` from `process.env.SMTP_PASSWORD`
-
-Store as module-level `transporter` constant.
+### _getTransporter() — private lazy loader
+```javascript
+let _transporter = null;
+function _getTransporter() {
+    if (!_transporter) {
+        const nodemailer = require('nodemailer');
+        _transporter = nodemailer.createTransport({
+            host: process.env.SMTP_HOST,
+            port: parseInt(process.env.SMTP_PORT, 10),
+            secure: process.env.SMTP_PORT === '465',
+            auth: {
+                user: process.env.SMTP_USER,
+                pass: process.env.SMTP_PASSWORD,
+            },
+        });
+        logger.info('Nodemailer transporter initialized');
+    }
+    return _transporter;
+}
+```
+Called once on the first email send. All subsequent email calls reuse
+the same transporter. If SMTP env vars are missing, the error surfaces
+on first use — not at startup.
 
 ---
 
@@ -101,7 +126,7 @@ transporter configured at module load.
    - `subject` — the subject line
    - `html` — the htmlContent string
 
-2. Call `transporter.sendMail(mailOptions)` inside a try/catch.
+2. Call `_getTransporter().sendMail(mailOptions)` inside a try/catch.
 
 3. On success — log at info level: email sent, recipient address, subject.
    Return `true`.
@@ -205,7 +230,7 @@ Cloud Messaging via the Admin SDK's `sendEachForMulticast` method.
    - `apns` object for iOS-specific config:
      - `payload.aps.sound` — `"default"`
 
-6. Call `await admin.messaging().sendEachForMulticast(pushPayload)`.
+6. Call `await _getFirebaseAdmin().messaging().sendEachForMulticast(pushPayload)`.
    Store result as `pushResponse`.
 
 7. Log at info level: the responses array from pushResponse for

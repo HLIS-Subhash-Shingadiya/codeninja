@@ -29,8 +29,6 @@ repository and updated as new services are added.
 ## Template Structure
 
 ```yaml
-version: '3.8'
-
 services:
   # Database service (if context.db.type exists)
   {db_service_name}:

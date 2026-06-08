@@ -81,8 +81,13 @@ Continue with parameterized SQL queries as per the rest of this task file.
   use crypto-js or cryptlib directly.
 - `../../../logger/logging` — imported as `log`.
 - `pg-format` — imported as `format`. Used for dynamic query building.
-- `moment` — imported as `moment`. Used for date manipulation and
-  formatting.
+- `dayjs` — imported as `dayjs`, with UTC plugin extended at module top:
+  ```javascript
+  const dayjs = require('dayjs');
+  const utc = require('dayjs/plugin/utc');
+  dayjs.extend(utc);
+  ```
+  Use `dayjs.utc()` for all UTC date operations. Replaces moment.
 
 Only import what is actually used. During `@initialize-project` when
 generating the default test model, only import `log` and `GLOBALS`.
